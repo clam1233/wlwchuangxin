@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>面粉厂环境监测数据可视化</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #f5f7fa 0%, #e4edf5 100%);
+            min-height: 100vh;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background-color: white;
+            border-radius: 12px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.12);
+            padding: 25px;
+        }
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+            margin-top: 0;
+            margin-bottom: 25px;
+            font-weight: 600;
+        }
+        .chart-container {
+            position: relative;
+            height: 350px;
+            margin-bottom: 30px;
+            border-radius: 10px;
+            padding: 15px;
+            background: linear-gradient(to bottom right, #ffffff, #f8fbff);
+            box-shadow: 0 4px 6px rgba(50, 50, 93, 0.05), 0 1px 3px rgba(0, 0, 0, 0.05);
+        }
+        .status {
+            text-align: center;
+            padding: 12px;
+            border-radius: 8px;
+            margin: 15px 0;
+            font-weight: 500;
+        }
+        .connected {
+            background: linear-gradient(135deg, #d4f6e9 0%, #c0e9d9 100%);
+            color: #27ae60;
+            border: 1px solid #a3d9c7;
+        }
+        .disconnected {
+            background: linear-gradient(135deg, #fdeaea 0%, #fadbd8 100%);
+            color: #e74c3c;
+            border: 1px solid #e6b0aa;
+        }
+        .controls {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 25px;
+            gap: 15px;
+        }
+        .control-btn {
+            padding: 12px 20px;
+            background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 500;
+            font-size: 16px;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 6px rgba(52, 152, 219, 0.3);
+            flex: 1;
+        }
+        .control-btn:hover {
+            background: linear-gradient(135deg, #2980b9 0%, #2573a7 100%);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 10px rgba(52, 152, 219, 0.4);
+        }
+        .control-btn:disabled {
+            background: linear-gradient(135deg, #bdc3c7 0%, #95a5a6 100%);
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+        .data-info {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 15px;
+            margin: 25px 0;
+        }
+        .info-card {
+            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+            border-radius: 8px;
+            padding: 18px 10px;
+            text-align: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+        .info-value {
+            font-size: 28px;
+            font-weight: bold;
+            color: #3498db;
+            margin: 5px 0;
+        }
+        .info-label {
+            color: #7f8c8d;
+            font-size: 14px;
+        }
+        .sensor-status {
+            padding: 12px;
+            border-radius: 8px;
+            margin: 10px 0;
+            text-align: center;
+            font-weight: 600;
+            font-size: 1.1em;
+        }
+        .normal {
+            background: linear-gradient(135deg, #eafaf1 0%, #d5f5e3 100%);
+            color: #27ae60;
+        }
+        .warning {
+            background: linear-gradient(135deg, #fdebd0 0%, #fad7ac 100%);
+            color: #f39c12;
+        }
+        .danger {
+            background: linear-gradient(135deg, #fde1e1 0%, #fadbd8 100%);
+            color: #e74c3c;
+        }
+        .control-panel {
+            background: linear-gradient(to bottom right, #f8f9fa, #e9ecef);
+            border-radius: 10px;
+            padding: 20px;
+            margin: 25px 0;
+            box-shadow: 0 4px 6px rgba(50, 50, 93, 0.05), 0 1px 3px rgba(0, 0, 0, 0.05);
+        }
+        .control-title {
+            text-align: center;
+            color: #2c3e50;
+            margin-top: 0;
+            margin-bottom: 20px;
+            font-size: 1.4em;
+        }
+        .control-group {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+        }
+        .control-item {
+            background: white;
+            border-radius: 8px;
+            padding: 15px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+            text-align: center;
+        }
+        .control-label {
+            display: block;
+            margin-bottom: 12px;
+            font-weight: 600;
+            color: #34495e;
+        }
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 60px;
+            height: 34px;
+        }
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 34px;
+        }
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 26px;
+            width: 26px;
+            left: 4px;
+            bottom: 4px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        input:checked + .slider {
+            background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);
+        }
+        input:checked + .slider:before {
+            transform: translateX(26px);
+        }
+        .status-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-left: 10px;
+        }
+        .status-on {
+            background-color: #2ecc71;
+        }
+        .status-off {
+            background-color: #e74c3c;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📊 面粉厂环境监测数据可视化</h1>
+        
+        <div id="connectionStatus" class="status disconnected">
+            连接状态: 未连接
+        </div>
+        
+        <div class="data-info">
+            <div class="info-card">
+                <div class="info-label">当前温度</div>
+                <div id="currentTemperature" class="info-value">--</div>
+                <div>°C</div>
+            </div>
+            <div class="info-card">
+                <div class="info-label">当前湿度</div>
+                <div id="currentHumidity" class="info-value">--</div>
+                <div>%</div>
+            </div>
+            <div class="info-card">
+                <div class="info-label">粉尘浓度</div>
+                <div id="currentDust" class="info-value">--</div>
+                <div>μg/m³</div>
+            </div>
+            <div class="info-card">
+                <div class="info-label">气体浓度</div>
+                <div id="currentGas" class="info-value">--</div>
+                <div>ppm</div>
+            </div>
+        </div>
+        
+        <div class="data-info">
+            <div class="info-card">
+                <div class="info-label">烟雾状态</div>
+                <div id="currentSmoke" class="info-value">--</div>
+                <div>状态</div>
+            </div>
+            <div class="info-card">
+                <div class="info-label">光照强度</div>
+                <div id="currentLight" class="info-value">--</div>
+                <div>lux</div>
+            </div>
+            <div class="info-card">
+                <div class="info-label">设备ID</div>
+                <div id="currentDeviceId" class="info-value">--</div>
+                <div>传感器</div>
+            </div>
+        </div>
+        
+        <div class="sensor-status" id="dustStatus">粉尘浓度: 正常</div>
+        <div class="sensor-status" id="gasStatus">气体浓度: 正常</div>
+        <div class="sensor-status" id="smokeStatus">烟雾状态: 安全</div>
+        
+        <div class="controls">
+            <button id="pauseButton" class="control-btn">⏸️ 暂停更新</button>
+            <button id="clearButton" class="control-btn">🗑️ 清空数据</button>
+            <a href="/" class="control-btn" style="text-decoration: none; display: flex; align-items: center; justify-content: center;">🏠 返回主界面</a>
+        </div>
+        
+        <div class="chart-container">
+            <canvas id="temperatureChart"></canvas>
+        </div>
+        
+        <div class="chart-container">
+            <canvas id="humidityChart"></canvas>
+        </div>
+        
+        <div class="chart-container">
+            <canvas id="dustChart"></canvas>
+        </div>
+        
+        <div class="chart-container">
+            <canvas id="gasChart"></canvas>
+        </div>
+        
+        <!-- 控制面板 -->
+        <div class="control-panel">
+            <h2 class="control-title">🔧 系统控制面板</h2>
+            <div class="control-group">
+                <div class="control-item">
+                    <span class="control-label">通风系统 <span id="ventilationStatusVis" class="status-indicator status-off"></span></span>
+                    <label class="switch">
+                        <input type="checkbox" id="ventilationSwitchVis">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                
+                <div class="control-item">
+                    <span class="control-label">喷雾降尘 <span id="sprayStatusVis" class="status-indicator status-off"></span></span>
+                    <label class="switch">
+                        <input type="checkbox" id="spraySwitchVis">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                
+                <div class="control-item">
+                    <span class="control-label">报警系统 <span id="alarmStatusVis" class="status-indicator status-off"></span></span>
+                    <label class="switch">
+                        <input type="checkbox" id="alarmSwitchVis">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                
+                <div class="control-item">
+                    <span class="control-label">照明系统 <span id="lightingStatusVis" class="status-indicator status-off"></span></span>
+                    <label class="switch">
+                        <input type="checkbox" id="lightingSwitchVis">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        
+        // 连接状态元素
+        const connectionStatus = document.getElementById('connectionStatus');
+        const pauseButton = document.getElementById('pauseButton');
+        const clearButton = document.getElementById('clearButton');
+        
+        // 数据显示元素
+        const currentTemperature = document.getElementById('currentTemperature');
+        const currentHumidity = document.getElementById('currentHumidity');
+        const currentDust = document.getElementById('currentDust');
+        const currentGas = document.getElementById('currentGas');
+        const currentSmoke = document.getElementById('currentSmoke');
+        const currentLight = document.getElementById('currentLight');
+        const currentDeviceId = document.getElementById('currentDeviceId');
+        
+        // 状态元素
+        const dustStatus = document.getElementById('dustStatus');
+        const gasStatus = document.getElementById('gasStatus');
+        const smokeStatus = document.getElementById('smokeStatus');
+        
+        // 控制开关元素
+        const ventilationSwitchVis = document.getElementById('ventilationSwitchVis');
+        const spraySwitchVis = document.getElementById('spraySwitchVis');
+        const alarmSwitchVis = document.getElementById('alarmSwitchVis');
+        const lightingSwitchVis = document.getElementById('lightingSwitchVis');
+        
+        // 状态指示器
+        const ventilationStatusVis = document.getElementById('ventilationStatusVis');
+        const sprayStatusVis = document.getElementById('sprayStatusVis');
+        const alarmStatusVis = document.getElementById('alarmStatusVis');
+        const lightingStatusVis = document.getElementById('lightingStatusVis');
+        
+        // 图表变量
+        let temperatureChart;
+        let humidityChart;
+        let dustChart;
+        let gasChart;
+        let isPaused = false;
+        
+        // 数据存储
+        let temperatureData = [];
+        let humidityData = [];
+        let dustData = [];
+        let gasData = [];
+        let timestampData = [];
+        
+        // 初始化图表
+        function initCharts() {
+            const tempCtx = document.getElementById('temperatureChart').getContext('2d');
+            temperatureChart = new Chart(tempCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: '温度 (°C)',
+                        data: [],
+                        borderColor: 'rgb(255, 99, 132)',
+                        backgroundColor: 'rgba(255, 99, 132, 0.2)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: false
+                        }
+                    }
+                }
+            });
+            
+            const humCtx = document.getElementById('humidityChart').getContext('2d');
+            humidityChart = new Chart(humCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: '湿度 (%)',
+                        data: [],
+                        borderColor: 'rgb(54, 162, 235)',
+                        backgroundColor: 'rgba(54, 162, 235, 0.2)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: false
+                        }
+                    }
+                }
+            });
+            
+            const dustCtx = document.getElementById('dustChart').getContext('2d');
+            dustChart = new Chart(dustCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: '粉尘浓度 (μg/m³)',
+                        data: [],
+                        borderColor: 'rgb(255, 205, 86)',
+                        backgroundColor: 'rgba(255, 205, 86, 0.2)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: false
+                        }
+                    }
+                }
+            });
+            
+            const gasCtx = document.getElementById('gasChart').getContext('2d');
+            gasChart = new Chart(gasCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: '气体浓度 (ppm)',
+                        data: [],
+                        borderColor: 'rgb(75, 192, 192)',
+                        backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: false
+                        }
+                    }
+                }
+            });
+        }
+        
+        // 更新连接状态显示
+        function updateConnectionStatus(connected) {
+            if (connected) {
+                connectionStatus.textContent = '连接状态: 已连接';
+                connectionStatus.className = 'status connected';
+            } else {
+                connectionStatus.textContent = '连接状态: 未连接';
+                connectionStatus.className = 'status disconnected';
+            }
+        }
+        
+        // 格式化时间戳
+        function formatTimestamp(timestamp) {
+            const date = new Date(timestamp);
+            return date.toLocaleTimeString('zh-CN');
+        }
+        
+        // 更新传感器状态显示
+        function updateSensorStatus(data) {
+            // 粉尘浓度状态
+            const dustLevel = parseFloat(data.dust_concentration) || 0;
+            if (dustLevel > 70) {
+                dustStatus.textContent = `粉尘浓度: 危险 (${dustLevel} μg/m³)`;
+                dustStatus.className = 'sensor-status danger';
+            } else if (dustLevel > 50) {
+                dustStatus.textContent = `粉尘浓度: 警告 (${dustLevel} μg/m³)`;
+                dustStatus.className = 'sensor-status warning';
+            } else {
+                dustStatus.textContent = `粉尘浓度: 正常 (${dustLevel} μg/m³)`;
+                dustStatus.className = 'sensor-status normal';
+            }
+            
+            // 气体浓度状态
+            const gasLevel = parseFloat(data.gas_concentration) || 0;
+            if (gasLevel > 0.7) {
+                gasStatus.textContent = `气体浓度: 危险 (${gasLevel} ppm)`;
+                gasStatus.className = 'sensor-status danger';
+            } else if (gasLevel > 0.5) {
+                gasStatus.textContent = `气体浓度: 警告 (${gasLevel} ppm)`;
+                gasStatus.className = 'sensor-status warning';
+            } else {
+                gasStatus.textContent = `气体浓度: 正常 (${gasLevel} ppm)`;
+                gasStatus.className = 'sensor-status normal';
+            }
+            
+            // 烟雾状态
+            const smokeStatusValue = parseInt(data.smoke_status) || 0;
+            if (smokeStatusValue === 1) {
+                smokeStatus.textContent = '烟雾状态: 检测到烟雾!';
+                smokeStatus.className = 'sensor-status danger';
+            } else {
+                smokeStatus.textContent = '烟雾状态: 安全';
+                smokeStatus.className = 'sensor-status normal';
+            }
+        }
+        
+        // 更新图表数据
+        function updateChartData(data) {
+            if (isPaused) return;
+            
+            // 更新当前数据显示
+            currentTemperature.textContent = data.temperature || '--';
+            currentHumidity.textContent = data.humidity || '--';
+            currentDust.textContent = data.dust_concentration || '--';
+            currentGas.textContent = data.gas_concentration || '--';
+            currentSmoke.textContent = data.smoke_status === 1 ? '危险' : '安全';
+            currentLight.textContent = data.light_intensity || '--';
+            currentDeviceId.textContent = data.deviceId || '--';
+            
+            // 更新传感器状态
+            updateSensorStatus(data);
+            
+            // 添加新数据点
+            const timeLabel = formatTimestamp(data.ts);
+            
+            if (data.temperature !== undefined) {
+                temperatureData.push(parseFloat(data.temperature));
+                timestampData.push(timeLabel); // 仅在有温度数据时添加时间标签
+            }
+            if (data.humidity !== undefined) {
+                humidityData.push(parseFloat(data.humidity));
+            }
+            if (data.dust_concentration !== undefined) {
+                dustData.push(parseFloat(data.dust_concentration));
+            }
+            if (data.gas_concentration !== undefined) {
+                gasData.push(parseFloat(data.gas_concentration));
+            }
+            
+            // 限制数据点数量，只保留最近50个点
+            if (temperatureData.length > 50) {
+                temperatureData.shift();
+                humidityData.shift();
+                dustData.shift();
+                gasData.shift();
+                timestampData.shift();
+            }
+            
+            // 更新图表
+            temperatureChart.data.labels = timestampData;
+            temperatureChart.data.datasets[0].data = temperatureData;
+            temperatureChart.update();
+            
+            humidityChart.data.labels = timestampData;
+            humidityChart.data.datasets[0].data = humidityData;
+            humidityChart.update();
+            
+            dustChart.data.labels = timestampData;
+            dustChart.data.datasets[0].data = dustData;
+            dustChart.update();
+            
+            gasChart.data.labels = timestampData;
+            gasChart.data.datasets[0].data = gasData;
+            gasChart.update();
+        }
+        
+        // 清空数据
+        function clearData() {
+            temperatureData = [];
+            humidityData = [];
+            dustData = [];
+            gasData = [];
+            timestampData = [];
+            
+            temperatureChart.data.labels = [];
+            temperatureChart.data.datasets[0].data = [];
+            temperatureChart.update();
+            
+            humidityChart.data.labels = [];
+            humidityChart.data.datasets[0].data = [];
+            humidityChart.update();
+            
+            dustChart.data.labels = [];
+            dustChart.data.datasets[0].data = [];
+            dustChart.update();
+            
+            gasChart.data.labels = [];
+            gasChart.data.datasets[0].data = [];
+            gasChart.update();
+            
+            // 重置当前数据显示
+            currentTemperature.textContent = '--';
+            currentHumidity.textContent = '--';
+            currentDust.textContent = '--';
+            currentGas.textContent = '--';
+            currentSmoke.textContent = '--';
+            currentLight.textContent = '--';
+            currentDeviceId.textContent = '--';
+            
+            // 重置状态显示
+            dustStatus.textContent = '粉尘浓度: 正常';
+            dustStatus.className = 'sensor-status normal';
+            gasStatus.textContent = '气体浓度: 正常';
+            gasStatus.className = 'sensor-status normal';
+            smokeStatus.textContent = '烟雾状态: 安全';
+            smokeStatus.className = 'sensor-status normal';
+        }
+        
+        // 切换暂停状态
+        function togglePause() {
+            isPaused = !isPaused;
+            pauseButton.textContent = isPaused ? '▶️ 继续更新' : '⏸️ 暂停更新';
+        }
+        
+        // 发送控制命令到服务器
+        function sendControlCommand(topic, command) {
+            socket.emit('control', { topic, command });
+        }
+        
+        // 控制开关事件监听
+        ventilationSwitchVis.addEventListener('change', function() {
+            const status = this.checked ? 'ON' : 'OFF';
+            const command = {
+                deviceId: 'ventilation-system-001',
+                command: 'ventilation',
+                status: this.checked,
+                speed: 70, // 默认速度
+                timestamp: Date.now()
+            };
+            
+            sendControlCommand('factory/actuator/ventilation', command);
+            
+            // 更新状态指示器
+            ventilationStatusVis.className = this.checked ? 'status-indicator status-on' : 'status-indicator status-off';
+        });
+        
+        spraySwitchVis.addEventListener('change', function() {
+            const command = {
+                deviceId: 'spray-system-001',
+                command: 'spray',
+                status: this.checked,
+                intensity: 60, // 默认强度
+                timestamp: Date.now()
+            };
+            
+            sendControlCommand('factory/actuator/spray', command);
+            
+            // 更新状态指示器
+            sprayStatusVis.className = this.checked ? 'status-indicator status-on' : 'status-indicator status-off';
+        });
+        
+        alarmSwitchVis.addEventListener('change', function() {
+            const command = {
+                deviceId: 'alarm-system-001',
+                command: 'alarm',
+                status: this.checked,
+                level: 'medium', // 默认级别
+                timestamp: Date.now()
+            };
+            
+            sendControlCommand('factory/actuator/alarm', command);
+            
+            // 更新状态指示器
+            alarmStatusVis.className = this.checked ? 'status-indicator status-on' : 'status-indicator status-off';
+        });
+        
+        lightingSwitchVis.addEventListener('change', function() {
+            const command = {
+                deviceId: 'light-system-001',
+                command: 'light',
+                status: this.checked,
+                brightness: 80, // 默认亮度
+                timestamp: Date.now()
+            };
+            
+            sendControlCommand('factory/actuator/light', command);
+            
+            // 更新状态指示器
+            lightingStatusVis.className = this.checked ? 'status-indicator status-on' : 'status-indicator status-off';
+        });
+        
+        // Socket.IO 事件处理
+        socket.on('connect', () => {
+            console.log('Connected to server');
+            updateConnectionStatus(true);
+        });
+        
+        socket.on('disconnect', () => {
+            console.log('Disconnected from server');
+            updateConnectionStatus(false);
+        });
+        
+        socket.on('data', (data) => {
+            console.log('Received data:', data); // 添加调试日志
+            updateChartData(data);
+        });
+        
+        // 处理服务器发送的控制响应
+        socket.on('control_response', (response) => {
+            console.log('Control response:', response);
+            // 可以在这里处理执行器的响应
+        });
+        
+        // 按钮事件监听
+        pauseButton.addEventListener('click', togglePause);
+        clearButton.addEventListener('click', clearData);
+        
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            initCharts();
+            updateConnectionStatus(socket.connected);
+        });
+    </script>
+</body>
+</html>
